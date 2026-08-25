@@ -12,6 +12,31 @@ Everything here assumes **Docker with the Compose plugin** and nothing else. No
 Bun, no submodules, no JDK on the host. The toolchain lives in the workspace
 image.
 
+## Who installs what
+
+There are two roles and they have almost nothing in common. Most confusion
+about this project comes from mixing them up.
+
+| | Installs | Signs in to |
+| --- | --- | --- |
+| **You, the host** | Docker Desktop (or Docker Engine) | GHCR, once, only while the image is private |
+| **Every student** | Nothing at all | CodeRunner itself, with Google or GitHub |
+
+One machine runs Docker. Everyone else opens a URL. A student's Chromebook
+never installs Docker, never pulls an image, and never needs an account
+anywhere except the OAuth provider you choose.
+
+**You do not need a Docker Hub account.** Docker Desktop asks you to sign in on
+first launch; skip it. Our image lives on GitHub Container Registry, not Docker
+Hub, and Docker Desktop is free for teams and education.
+
+There are two different sign-ins in this document and they are unrelated:
+
+- `docker login ghcr.io` happens once, on the host, and only because the
+  workspace package is currently private. It uses a **GitHub** token.
+- Students signing in to CodeRunner in the browser is OAuth, and it is what
+  gives each of them their own workspace.
+
 ## What is different from upstream
 
 Two of the three moving parts are ours.
@@ -32,23 +57,41 @@ rather than anything mentioning WPILib.
 
 ## Ten-minute look, on your own machine
 
-Demo mode skips OAuth entirely. Use it to see the thing working, to check it on
-a projector, or to decide whether it is worth setting up properly.
+This runs everything on one computer and opens it only to that computer. It is
+the fastest way to see whether any of this is worth doing.
+
+**1. Install Docker.** On Windows, [Docker
+Desktop](https://www.docker.com/products/docker-desktop/), which will enable
+WSL2 for you. On Linux, Docker Engine plus the Compose plugin. Skip the sign-in
+prompt when Docker Desktop offers it.
+
+**2. Log in to GHCR.** Only needed while the workspace package is private.
+Create a GitHub token with the single `read:packages` scope at
+<https://github.com/settings/tokens>, then:
+
+```bash
+docker login ghcr.io -u YOUR_GITHUB_USERNAME
+# paste the token as the password
+```
+
+**3. Start it.**
 
 ```bash
 git clone -b wpilib-2027-java25 https://github.com/Hemlock5712/CodeRunner.git
 cd CodeRunner
-
-printf 'COMPOSE_FILE=docker-compose.yml:docker-compose.workshop.yml\n' > .env
-
+printf 'COMPOSE_FILE=docker-compose.yml:docker-compose.workshop.yml
+' > .env
 CODERUNNER_DEMO_MODE=1 docker compose up
 ```
 
+On Windows, run those from PowerShell, and use `"COMPOSE_FILE=..." | Out-File
+-Encoding ascii .env` or just create `.env` in an editor.
+
 Then open <http://localhost:4000>.
 
-**Demo mode is one shared workspace, not one per person.** It signs everyone in
-as the same synthetic user, so two people editing at once are editing the same
-files. That is fine for a demo and wrong for a class. See below.
+**Demo mode is one shared workspace, not one per person**, and it bypasses auth
+entirely. It is right for a projector and wrong for a class, and it must never
+be combined with the LAN port below.
 
 ## What to expect the first time
 
@@ -137,6 +180,50 @@ allowlist yourself.
 docker compose up -d
 docker compose logs -f control
 ```
+
+The workshop overlay publishes port 4000 on every interface, which the base
+compose file deliberately does not; on its own it binds `127.0.0.1` because
+production puts Caddy in front. **On Windows you also need a firewall rule**,
+or the port is open in Docker and closed in Windows:
+
+```powershell
+New-NetFirewallRule -DisplayName "CodeRunner" -Direction Inbound `
+  -LocalPort 4000 -Protocol TCP -Action Allow -Profile Private
+```
+
+Keep the profile to `Private`, and only on a network you control.
+
+### 5. What students do
+
+Everything. Nothing to install, nothing to download.
+
+1. Open `http://<your-LAN-IP>:4000` on the Chromebook.
+2. Sign in with the Google account you allowlisted.
+3. Pick a lesson from the Switch Project menu.
+
+That is the entire student setup. Their first sign-in creates their own
+container, so the first load is slower than later ones.
+
+Find the IP with `ipconfig` on Windows or `ip addr` on Linux, and use the LAN
+address rather than `localhost`, which on a Chromebook means the Chromebook.
+It has to match `BETTER_AUTH_URL` and the OAuth callback exactly, or sign-in
+bounces.
+
+### Hosting on Windows specifically
+
+It works, with two caveats.
+
+**Run compose from PowerShell, not from a WSL2 shell**, unless you also set
+`CODERUNNER_DOCKER_GID`. Docker Desktop's socket is root-owned as seen from
+Windows, which is what the `0` default assumes; inside a WSL2 shell it belongs
+to the `docker` group instead and the control plane will not start.
+
+**Keep the checkout off `/mnt/c` if you use WSL2.** Bind mounts of Windows
+paths cross the VM boundary and cost per file operation, and the image seeds
+thousands of files on first run. Demo mode already avoids this with a named
+volume; a real deployment does not.
+
+For a class of any size, a Linux box is the calmer choice.
 
 ## Chromebooks
 

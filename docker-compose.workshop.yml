@@ -15,6 +15,21 @@
 services:
   control:
     image: ghcr.io/mathewdunne/coderunner-control:latest
+
+    # The base file publishes 127.0.0.1:4000 only, because in production Caddy
+    # sits in front and nothing else should reach the control plane directly.
+    # On a LAN there is no Caddy, so loopback means a Chromebook across the
+    # room cannot connect at all. Republish on every interface.
+    #
+    # `!override` replaces the base list rather than appending to it; appending
+    # would try to publish the same container port twice. It needs Compose
+    # v2.24 or newer, which any current Docker Desktop has.
+    #
+    # NEVER combine this with CODERUNNER_DEMO_MODE=1. Demo mode bypasses auth
+    # and hands everyone the same admin workspace, so an exposed port would
+    # give anyone on the network full access. Demo mode is for localhost.
+    ports: !override
+      - "4000:4000"
     environment:
       # The per-student container the control plane launches. This is the whole
       # point of the overlay: JDK 25, WPILib 2027 alpha, Commands v3, Phoenix 6.
