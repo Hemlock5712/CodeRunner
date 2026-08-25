@@ -1,0 +1,32 @@
+# Gray Matter Workshop overlay: our WPILib 2027 workspace image, upstream's
+# control plane, and our lesson catalog.
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.workshop.yml   (in .env)
+#
+# Why an overlay rather than CODERUNNER_IMAGE_NS. That variable renames *both*
+# images at once, and this fork only rebuilds one of them. Nothing in the
+# control plane changed for the 2027 port, so pointing it at upstream's
+# published image avoids rebuilding AdvantageScope and the web shell for no
+# reason. The workspace image is the one that had to change, and CODE_IMAGE
+# overrides it on its own.
+#
+# See docs/deploying/gray-matter-workshop.md.
+
+services:
+  control:
+    image: ghcr.io/mathewdunne/coderunner-control:latest
+    environment:
+      # The per-student container the control plane launches. This is the whole
+      # point of the overlay: JDK 25, WPILib 2027 alpha, Commands v3, Phoenix 6.
+      CODE_IMAGE: ghcr.io/hemlock5712/coderunner-workspace:dev
+
+      # Our lessons, generated from the Workshop-Code branch chain. A remote
+      # catalog fully replaces the bundled demo modules, so students see these
+      # and only these. Cached for 60 seconds, so a push goes live in about a
+      # minute with no restart.
+      LESSONS_CATALOG_REPO: Hemlock5712/Workshop-Lessons
+
+  # Pull helper only; it exits immediately. Kept in step with CODE_IMAGE so
+  # `docker compose pull` fetches the workspace image we actually run.
+  workspace-template:
+    image: ghcr.io/hemlock5712/coderunner-workspace:dev

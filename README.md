@@ -10,7 +10,8 @@
 > Because WPILib 2026 pins Gradle 8.11, which cannot run on a JDK 25 launcher,
 > the image serves one stack: **projects built for 2026 will not build here.**
 >
-> See [`docs/decisions/035-wpilib-2027-java-25.md`](docs/decisions/035-wpilib-2027-java-25.md).
+> **To run it:** [`docs/deploying/gray-matter-workshop.md`](docs/deploying/gray-matter-workshop.md).
+> For the why, see [`docs/decisions/035-wpilib-2027-java-25.md`](docs/decisions/035-wpilib-2027-java-25.md).
 
 A self-hosted, browser-based IDE for learning FRC robot programming. Students get a hosted VS Code editor with full Java and WPILib extension support, isolated per-student Docker workspaces, one-click robot simulation with a Driver Station UI, and live AdvantageScope telemetry — all in the browser with no software to install. Lesson modules guide learners from first steps through custom robot code; GitHub team import lets existing teams bring their own projects.
 
