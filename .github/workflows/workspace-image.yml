@@ -15,11 +15,13 @@ on:
       - "containers/code/**"
       - "catalog/**"
       - ".github/workflows/workspace-image.yml"
+      - "scripts/nt4-topics.mjs"
   pull_request:
     paths:
       - "containers/code/**"
       - "catalog/**"
       - ".github/workflows/workspace-image.yml"
+      - "scripts/nt4-topics.mjs"
   workflow_dispatch:
     inputs:
       push:
