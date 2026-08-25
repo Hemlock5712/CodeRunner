@@ -143,6 +143,9 @@ jobs:
           dex 'grep -q "sim-headless: removed GUI/DS extensions" /config/sim.log'
           dex '! grep -qi "halsim_gui" /config/sim.log'
 
+          echo "--- WPILib's JNI load is not running on a restricted-method warning"
+          dex '! grep -q "restricted method in java.lang.System" /config/sim.log'
+
           dex '/usr/local/bin/stop-sim.sh' || true
 
       - name: Push image as :dev

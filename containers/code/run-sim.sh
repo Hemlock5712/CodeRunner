@@ -80,8 +80,24 @@ if [[ -n "$halsim_extensions" ]]; then
   export HALSIM_EXTENSIONS="$halsim_extensions"
 fi
 
+# GradleRIO passes these to its own simulateJava task, and phase 2 deliberately
+# does not use that task, so nothing was applying them. On JDK 25 the omission
+# shows up as "WARNING: A restricted method in java.lang.System has been
+# called" the moment WPILib loads its JNI, and the warning names its own
+# deadline: restricted methods are blocked in a future release. The --add-opens
+# pair is the same set GradleRIO uses; without them anything reflecting into
+# java.lang or jdk.internal.vm fails at run time rather than at build time.
+#
+# JDK 25 only. --enable-native-access is not a recognised option before 24, so
+# this cannot be lifted upstream as-is while that image is on 17.
+wpilib_module_args=(
+  --enable-native-access=ALL-UNNAMED
+  --add-opens java.base/java.lang=ALL-UNNAMED
+  --add-opens java.base/jdk.internal.vm=ALL-UNNAMED
+)
+
 read -r -a robot_jvmargs_array <<<"$robot_jvmargs"
-java_args=("${robot_jvmargs_array[@]}")
+java_args=("${wpilib_module_args[@]}" "${robot_jvmargs_array[@]}")
 if [[ -n "$lib_dir" ]]; then
   java_args+=("-Djava.library.path=$lib_dir")
 fi

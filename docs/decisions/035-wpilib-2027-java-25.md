@@ -123,9 +123,32 @@ archived decision records. No runtime path is affected.
   bundled is BSD-3-Clause, MIT, EPL or GPL. See the open question in
   [`../legal/licenses.md`](../legal/licenses.md); resolve it before publishing
   an image publicly.
-- **Simulation is confirmed to resolve, not confirmed to move.** Spike 2 in
-  `context/coderunner-plan.md` is still open: the natives download, but nobody
-  has yet watched an arm swing in AdvantageScope.
+- **Simulation runs; nothing has been watched moving.** CI now starts the
+  robot through `start-sim.sh` and connects to the HALSim WebSocket port. The
+  headless override applies (`removed GUI/DS extensions`, `added
+  halsim_ws_server`), `simulateExternalJavaRelease` produces its descriptor,
+  and the program reaches `Robot program startup complete` with NT on 5810.
+  What is still unproven is the half that needs a browser: the bundled starter
+  has no mechanism, so nobody has yet watched an arm swing in AdvantageScope.
+  That needs a `mech-1-Mechanisms` module.
+
+## One defect the smoke test found
+
+`run-sim.sh` phase 2 deliberately bypasses GradleRIO's `simulateJava` task and
+`exec java -jar`s the shadow jar itself. That also bypasses the JVM arguments
+GradleRIO attaches to that task, which nobody noticed on JDK 17 because they
+were nearly all no-ops there. On JDK 25 the first WPILib JNI load prints
+`WARNING: A restricted method in java.lang.System has been called`, and the
+warning states its own deadline: restricted methods are blocked in a future
+release. The two `--add-opens` GradleRIO passes were missing too, so anything
+reflecting into `java.lang` or `jdk.internal.vm` would have failed at run time
+rather than at build time.
+
+`run-sim.sh` now passes `--enable-native-access=ALL-UNNAMED` and both
+`--add-opens` ahead of `ROBOT_SIM_JVMARGS`, so a caller can still override
+memory settings. CI asserts the warning is absent. This particular fix cannot
+go upstream unchanged: `--enable-native-access` is not a recognised option
+before JDK 24, so upstream's JDK 17 image would refuse to start.
 
 ## Upstreaming
 
