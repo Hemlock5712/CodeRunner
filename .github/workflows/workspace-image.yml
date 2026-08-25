@@ -235,3 +235,14 @@ jobs:
           set -euo pipefail
           docker tag coderunner-workspace:ci "$IMAGE:dev"
           docker push "$IMAGE:dev"
+
+          # GHCR packages are private on the first Actions push. That is a
+          # setup step, not a fault, but the failure it causes later is an
+          # unhelpful 'not found' on docker pull, so say so here.
+          {
+            echo "Pushed \`$IMAGE:dev\`"
+            echo ""
+            echo "GHCR packages are **private** on first push. Make it public at"
+            echo "<https://github.com/orgs/hemlock5712/packages/container/coderunner-workspace/settings>"
+            echo "or every host has to \`docker login ghcr.io\` first."
+          } >> "$GITHUB_STEP_SUMMARY"
