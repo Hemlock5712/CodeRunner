@@ -138,6 +138,49 @@ docker compose up -d
 docker compose logs -f control
 ```
 
+## Chromebooks
+
+**Yes, as the student's machine.** That is the whole point of the thing.
+Compilation, Gradle, the simulator and the editor all run in the container on
+the server; the Chromebook only renders a web page and needs no Java, no VS
+Code and no admin rights. A tablet with a keyboard works too.
+
+**No, as the server.** Hosting needs Docker and roughly 2.5 GB of RAM per
+active student. Docker inside ChromeOS means Linux (Crostini), which is a
+container itself, and most school-managed Chromebooks have it disabled and 4 to
+8 GB of RAM total. Host it on a real machine.
+
+### The one thing that breaks, and it is quiet
+
+**Gamepads need HTTPS.** `navigator.getGamepads()` is restricted to secure
+contexts. On an insecure origin Chrome returns an empty array rather than
+throwing, so the Driver Station simply lists no controllers and gives no reason
+why.
+
+`localhost` counts as a secure context. That is the trap: it works perfectly on
+the machine you set it up on, then every Chromebook reaching
+`http://192.168.1.50:4000` over the LAN silently has no controller. Everything
+else, the editor, builds, the simulator, telemetry, is unaffected and works
+fine over plain HTTP.
+
+So if students only read, edit and build code, plain HTTP on a LAN is fine. If
+anyone needs to drive a robot with a controller, the session needs HTTPS:
+
+- **A real domain with automatic TLS.** The
+  [Google Cloud deployment](./gcloud.md) puts Caddy in front and does this for
+  you. For a remote session this is the path of least resistance, and it lines
+  up with the event-shaped hosting in
+  [`036-hosting-a-workshop.md`](https://github.com/Hemlock5712/CodeRunner/blob/wpilib-2027-java25/docs/decisions/036-hosting-a-workshop.md).
+- **A tunnel** such as `cloudflared` or Tailscale Funnel, which gives you an
+  HTTPS URL for a LAN-hosted server with no port forwarding and no certificate
+  work. Not shipped with CodeRunner, but nothing here prevents it.
+- **A self-signed certificate is the wrong answer on Chromebooks.** Managed
+  devices make installing a private CA awkward or impossible, and a click-through
+  warning in front of thirty students is its own kind of lesson.
+
+Test this before the day, from an actual Chromebook, with an actual controller.
+It is invisible from the host machine.
+
 ## Sizing the host
 
 About 2.5 GB per active student, with `CODE_MEMORY_LIMIT` defaulting to 4096m.
@@ -205,6 +248,12 @@ WSL2 filesystem rather than under `/mnt/c`.
 project in a 2027 image. Nothing to fix; the two stacks cannot share a
 container.
 
-**`docker compose pull` says the workspace image is not found.** The package may
-still be private. It has to be public, or the host has to
-`docker login ghcr.io` first.
+**`docker compose pull` says the workspace image is not found.** GHCR packages
+are private by default when Actions first pushes them. Make
+`coderunner-workspace` public under
+<https://github.com/orgs/Hemlock5712/packages>, or have each host
+`docker login ghcr.io` with a token that can read packages.
+
+**The Driver Station lists no controller.** Almost certainly the secure-context
+rule above rather than the controller. Check whether the page is on HTTPS or
+`localhost`; if it is plain HTTP on a LAN address, that is the cause.
