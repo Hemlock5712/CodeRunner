@@ -215,7 +215,10 @@ jobs:
           # no matter what; with one the arm rests on its bottom hard stop near
           # -90 degrees. A resting angle is proof the model is actually driving
           # the sensor, and it needs no Driver Station interaction to observe.
-          angle="$(awk -F'	' '/^Arm\/Position/ {print $4}' /tmp/sim.tsv | head -1)"
+          # The topic is /SmartDashboard/Arm/Position (deg), so match on a
+          # substring rather than anchoring; SmartDashboard.putNumber puts
+          # everything under its own table.
+          angle="$(awk -F'	' '/Arm\/Position/ {print $4}' /tmp/sim.tsv | head -1)"
           echo "--- Arm/Position settled at: ${angle:-<absent>}"
           [ -n "$angle" ] || { echo "::error::Arm/Position never reported a value"; exit 1; }
           awk -v a="$angle" 'BEGIN { exit !(a < -45) }' || {

@@ -57,6 +57,15 @@ function decodeMsgpack(view, state) {
     for (let n = byte & 0x0f; n > 0; n--) out.push(decodeMsgpack(view, state));
     return out;
   }
+  if (byte >= 0x80 && byte <= 0x8f) {
+    // fixmap
+    const out = {};
+    for (let n = byte & 0x0f; n > 0; n--) {
+      const k = decodeMsgpack(view, state);
+      out[k] = decodeMsgpack(view, state);
+    }
+    return out;
+  }
   if (byte >= 0xa0 && byte <= 0xbf) {
     // fixstr
     const len = byte & 0x1f;
@@ -118,11 +127,57 @@ function decodeMsgpack(view, state) {
       state.i += 8;
       return v;
     }
+    // Strings and binary blobs have to be *skipped correctly*, not just
+    // recognised. NT4 sends struct-typed topics such as /FMSInfo/ControlWord
+    // as a bin blob in the same message as everything else, and a decoder that
+    // gives up there loses every frame after it in that message. That is how
+    // an earlier version of this script reported values for the int topics and
+    // nothing at all for the doubles.
+    case 0xd9:
+    case 0xc4: {
+      const len = view.getUint8(state.i);
+      state.i += 1;
+      return skip(view, state, len, byte === 0xd9);
+    }
+    case 0xda:
+    case 0xc5: {
+      const len = view.getUint16(state.i);
+      state.i += 2;
+      return skip(view, state, len, byte === 0xda);
+    }
+    case 0xdb:
+    case 0xc6: {
+      const len = view.getUint32(state.i);
+      state.i += 4;
+      return skip(view, state, len, byte === 0xdb);
+    }
+    case 0xdc: {
+      const n = view.getUint16(state.i);
+      state.i += 2;
+      const out = [];
+      for (let k = 0; k < n; k++) out.push(decodeMsgpack(view, state));
+      return out;
+    }
+    case 0xdd: {
+      const n = view.getUint32(state.i);
+      state.i += 4;
+      const out = [];
+      for (let k = 0; k < n; k++) out.push(decodeMsgpack(view, state));
+      return out;
+    }
     default:
-      // Unhandled type. Abandon this frame rather than misread the stream.
+      // Genuinely unknown. The stream cannot be resynchronised mid-message, so
+      // abandon the rest of it rather than misread a sensor value.
       state.failed = true;
       return undefined;
   }
+}
+
+/** Consume `len` bytes, returning them as text when the type says so. */
+function skip(view, state, len, asText) {
+  const bytes = new Uint8Array(view.buffer, view.byteOffset + state.i, len);
+  state.i += len;
+  return asText ? new TextDecoder().decode(bytes) : null;
 }
 
 const topics = new Map(); // name -> type
