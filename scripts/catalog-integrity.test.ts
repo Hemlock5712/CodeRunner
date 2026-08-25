@@ -55,12 +55,14 @@ describe("bundled lesson catalog", () => {
 			expectCatalogFile(
 				"modules/robot-starter/gradle/wrapper/gradle-wrapper.jar",
 			),
+			expectCatalogFile("modules/robot-starter/vendordeps/CommandsV3.json"),
 			expectCatalogFile(
-				"modules/robot-starter/vendordeps/WPILibNewCommands.json",
+				"modules/robot-starter/vendordeps/Phoenix6-26.50.0-alpha-1.json",
 			),
+			expectCatalogFile("modules/robot-starter/gradle.properties"),
 			expectCatalogFile("modules/robot-starter/README.md"),
 			expectCatalogFile(
-				"modules/robot-starter/src/main/java/frc/robot/Robot.java",
+				"modules/robot-starter/src/main/java/first/robot/Robot.java",
 			),
 		]);
 	});

@@ -1,5 +1,5 @@
 # V2 merged code container
-# Layers JDK 17 + Gradle/WPILib cache + FRC extensions on linuxserver/openvscode-server
+# Layers JDK 25 + Gradle/WPILib cache + FRC extensions on linuxserver/openvscode-server
 # Base already provides: openvscode-server, s6-overlay, abc user, PUID/PGID support
 # See docs/decisions/017-linuxserver-base-migration.md
 
@@ -26,17 +26,25 @@ RUN mkdir -p -m 755 /etc/apt/keyrings \
     && apt-get install -y --no-install-recommends gh \
     && rm -rf /var/lib/apt/lists/*
 
-# ── JDK 17 (Adoptium Temurin, Linux x64) ──────────────────────────────
-ARG JDK_VERSION=17.0.15+6
-ARG JDK_URL=https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.15%2B6/OpenJDK17U-jdk_x64_linux_hotspot_17.0.15_6.tar.gz
+# ── JDK 25 (Adoptium Temurin, Linux x64) ──────────────────────────────
+# WPILib 2027 compiles at source/target 25 and ships a Gradle 9.4.1 wrapper,
+# so the toolchain floor is a hard one in both directions: a 2027 project
+# cannot be compiled on 17, and Gradle 8.x (which WPILib 2026 pins) cannot even
+# *run* on a JDK 25 launcher. The two stacks do not share a container.
+#
+# JAVA_HOME points at a version-agnostic symlink rather than /usr/lib/jvm/jdk-NN
+# so bumping JDK_VERSION stays a one-line change and nothing downstream encodes
+# the major version.
+ARG JDK_VERSION=25.0.4.1+1
+ARG JDK_URL=https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.4.1%2B1/OpenJDK25U-jdk_x64_linux_hotspot_25.0.4.1_1.tar.gz
 
 RUN mkdir -p /usr/lib/jvm \
     && wget -q "${JDK_URL}" -O /tmp/jdk.tar.gz \
     && tar xzf /tmp/jdk.tar.gz -C /usr/lib/jvm \
     && rm /tmp/jdk.tar.gz \
-    && ln -s /usr/lib/jvm/jdk-* /usr/lib/jvm/jdk-17
+    && ln -s /usr/lib/jvm/jdk-* /usr/lib/jvm/current
 
-ENV JAVA_HOME=/usr/lib/jvm/jdk-17
+ENV JAVA_HOME=/usr/lib/jvm/current
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
 
 RUN java -version
@@ -55,14 +63,20 @@ RUN chmod +x /etc/s6-overlay/s6-rc.d/init-frc-setup/run \
              /etc/s6-overlay/s6-rc.d/svc-openvscode-server/run
 
 # ── Download and install VS Code extensions ────────────────────────────
-ARG REDHAT_JAVA_VERSION=1.38.0
-ARG WPILIB_EXT_VERSION=2026.1.1
+# redhat.java 1.38 predates Java 25, so JDT LS reports every 2027 source file
+# as a syntax error before Gradle is ever invoked. 1.55.0 is the newest
+# non-prerelease build on Open VSX and understands the 25 language level; the
+# vscjava extensions move with it so the Java pack stays internally consistent.
+# WPILib's extension follows the stack: the 2027 alpha tag ships the SystemCore
+# targets and the CommandsV3 templates.
+ARG REDHAT_JAVA_VERSION=1.55.0
+ARG WPILIB_EXT_VERSION=2027.0.0-alpha-6
 ARG JAVA_DEBUG_VERSION=0.59.0
-ARG JAVA_TEST_VERSION=0.45.0
+ARG JAVA_TEST_VERSION=0.46.0
 ARG MAVEN_VERSION=0.45.3
-ARG GRADLE_VERSION=3.17.3
-ARG JAVA_DEPS_VERSION=0.27.2
-ARG JAVA_PACK_VERSION=0.30.5
+ARG GRADLE_VERSION=3.18.0
+ARG JAVA_DEPS_VERSION=0.27.6
+ARG JAVA_PACK_VERSION=0.31.1
 ARG SPOTLESS_GRADLE_VERSION=1.2.1
 
 # Download extensions from pinned Open VSX, GitHub Release, and Marketplace artifacts.

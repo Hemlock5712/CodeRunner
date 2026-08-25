@@ -1,4 +1,16 @@
-# CodeRunner
+# CodeRunner (Hemlock 5712 fork)
+
+> **This is a fork.** Upstream is
+> [mathewdunne/CodeRunner](https://github.com/mathewdunne/CodeRunner) and is the
+> place to start if you want CodeRunner itself.
+>
+> This fork retargets the workspace image at the **WPILib 2027 alpha stack**:
+> JDK 25, `org.wpilib.*`, Commands v3, OpModes, Phoenix 6 alpha, SystemCore. It
+> exists to host the [Gray Matter Workshop](https://frc5712.com) curriculum.
+> Because WPILib 2026 pins Gradle 8.11, which cannot run on a JDK 25 launcher,
+> the image serves one stack: **projects built for 2026 will not build here.**
+>
+> See [`docs/decisions/035-wpilib-2027-java-25.md`](docs/decisions/035-wpilib-2027-java-25.md).
 
 A self-hosted, browser-based IDE for learning FRC robot programming. Students get a hosted VS Code editor with full Java and WPILib extension support, isolated per-student Docker workspaces, one-click robot simulation with a Driver Station UI, and live AdvantageScope telemetry — all in the browser with no software to install. Lesson modules guide learners from first steps through custom robot code; GitHub team import lets existing teams bring their own projects.
 
@@ -7,7 +19,7 @@ A self-hosted, browser-based IDE for learning FRC robot programming. Students ge
 Try CodeRunner locally in demo mode — no OAuth, no allowlist, no configuration required. Just Docker:
 
 ```bash
-git clone https://github.com/mathewdunne/CodeRunner coderunner
+git clone https://github.com/Hemlock5712/CodeRunner coderunner
 cd coderunner
 CODERUNNER_DEMO_MODE=1 docker compose up
 ```

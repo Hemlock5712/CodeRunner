@@ -1,0 +1,110 @@
+# Builds the student workspace image and proves the toolchain inside it.
+#
+# This exists because the WPILib 2027 / Java 25 port cannot be verified by
+# reading the Dockerfile. The load-bearing step is the Gradle cache priming in
+# containers/code/Dockerfile: it runs `./gradlew build` against the bundled
+# robot-starter, so a green build here means WPILib 2027 alpha, Commands v3 and
+# the Phoenix 6 alpha vendordep all resolve and compile on JDK 25 from inside
+# the container. That is the whole spike.
+name: Workspace image
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "containers/code/**"
+      - "catalog/**"
+      - ".github/workflows/workspace-image.yml"
+  pull_request:
+    paths:
+      - "containers/code/**"
+      - "catalog/**"
+      - ".github/workflows/workspace-image.yml"
+  workflow_dispatch:
+    inputs:
+      push:
+        description: "Push the image to ghcr.io as :dev"
+        type: boolean
+        default: false
+
+concurrency:
+  group: workspace-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/coderunner-workspace
+    steps:
+      - uses: actions/checkout@v4
+
+      # The image carries a JDK, a full Gradle/WPILib cache and nine VS Code
+      # extensions. A default runner does not have room for that on top of its
+      # preinstalled toolchains.
+      - name: Reclaim runner disk
+        run: |
+          set -euo pipefail
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+          df -h /
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to ghcr.io
+        if: inputs.push
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build workspace image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: containers/code/Dockerfile
+          load: true
+          push: false
+          tags: coderunner-workspace:ci
+          cache-from: type=gha,scope=workspace
+          cache-to: type=gha,mode=max,scope=workspace
+
+      # The build already proved the project compiles. These assertions catch
+      # the quieter failure: an image that built against a stale cached layer
+      # and is not actually running the JDK we think it is.
+      - name: Assert the toolchain in the image
+        run: |
+          set -euo pipefail
+          run() { docker run --rm --entrypoint /bin/bash coderunner-workspace:ci -lc "$1"; }
+
+          echo "--- java -version"
+          run 'java -version'
+
+          echo "--- major version is 25"
+          major="$(run 'java -XshowSettings:properties -version 2>&1 | sed -n "s/^ *java.specification.version = //p"')"
+          echo "java.specification.version = $major"
+          [ "$major" = "25" ] || { echo "expected JDK 25, got $major"; exit 1; }
+
+          echo "--- JAVA_HOME resolves through the version-agnostic symlink"
+          run '[ "$JAVA_HOME" = /usr/lib/jvm/current ] && readlink -f /usr/lib/jvm/current'
+
+          echo "--- the primed Gradle cache holds WPILib 2027 and Phoenix 6"
+          run 'ls /opt/frc-gradle-cache/caches/modules-2/files-2.1 | grep -E "^org\.wpilib" | head'
+          run 'ls /opt/frc-gradle-cache/caches/modules-2/files-2.1 | grep -qE "^com\.ctre\.phoenix6"'
+
+          echo "--- the bundled starter is the 2027 project"
+          run 'grep -q "org.wpilib.GradleRIO. version .2027" /opt/frc-catalog/modules/robot-starter/build.gradle'
+          run 'test -f /opt/frc-catalog/modules/robot-starter/src/main/java/first/robot/Robot.java'
+
+      - name: Push image as :dev
+        if: inputs.push
+        run: |
+          set -euo pipefail
+          docker tag coderunner-workspace:ci "$IMAGE:dev"
+          docker push "$IMAGE:dev"

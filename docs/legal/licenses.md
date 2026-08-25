@@ -31,10 +31,11 @@ copyright notice and permission notice are included. It comes with no warranty.
 | [AdvantageScope](https://github.com/Mechanical-Advantage/AdvantageScope) (**modified**) | BSD-3-Clause | Telemetry view, compiled into the control image |
 | [openvscode-server](https://github.com/gitpod-io/openvscode-server) / Code – OSS | MIT | The editor, base of the workspace image |
 | [linuxserver/openvscode-server](https://github.com/linuxserver/docker-openvscode-server) image | GPL-3.0 | Workspace base image, unmodified |
-| [Eclipse Temurin JDK 17](https://adoptium.net/) | GPL-2.0 with Classpath Exception | Java toolchain in the workspace image |
+| [Eclipse Temurin JDK 25](https://adoptium.net/) | GPL-2.0 with Classpath Exception | Java toolchain in the workspace image |
 | [WPILib](https://github.com/wpilibsuite/allwpilib) | BSD-3-Clause | Robot libraries and simulator |
 | [vscode-wpilib](https://github.com/wpilibsuite/vscode-wpilib) | BSD-3-Clause | WPILib editor tooling |
-| [AdvantageKit](https://github.com/Mechanical-Advantage/AdvantageKit) | BSD-3-Clause | Referenced by the bundled starter lesson |
+| [Commands v3](https://github.com/wpilibsuite/allwpilib) | BSD-3-Clause | Vendordep of the bundled starter lesson |
+| [CTRE Phoenix 6](https://v6.docs.ctr-electronics.com/) | CTRE license, not open source | Vendordep of the bundled starter lesson; **binaries land in the primed Gradle cache** |
 | [redhat.java](https://github.com/redhat-developer/vscode-java) | EPL-2.0 | Java language support |
 | [vscjava.\*](https://github.com/microsoft/vscode-java-pack) Java extensions | MIT | Debugger, tests, Gradle, project view |
 | [vscode-spotless-gradle](https://github.com/badsyntax/vscode-spotless-gradle) | MIT | Code formatting |
@@ -63,7 +64,7 @@ other bundled component is modified.
   disclaimer to travel with both source and binary redistributions — including container
   images.
 - **Naming.** The BSD-3-Clause components carry a no-endorsement clause. You may describe
-  AdvantageScope, WPILib, or AdvantageKit factually as components you bundle, but may not use
+  AdvantageScope or WPILib factually as components you bundle, but may not use
   the names of Littleton Robotics, FRC 6328, FIRST, WPILib, or their contributors to promote a
   derived product without written permission.
 
@@ -71,5 +72,15 @@ other bundled component is modified.
 
 Bundled lesson modules under `catalog/` include their own license files where the starter code
 derives from upstream projects — for example
-`catalog/modules/robot-starter/WPILib-License.md` and `AdvantageKit-License.md`. Lessons you
-author or import carry whatever license you give them.
+`catalog/modules/robot-starter/WPILib-License.md`. Lessons you author or import carry whatever
+license you give them.
+
+## Open question: Phoenix 6 in the image
+
+The bundled starter carries the Phoenix 6 vendordep, and the Dockerfile primes the Gradle
+cache by building it. CTRE's jars and native libraries therefore sit inside any published
+workspace image, which is redistribution rather than use. Every other bundled component is
+BSD-3-Clause, MIT, EPL or GPL and says plainly what redistribution requires; the Phoenix 6
+license does not. Resolve this before publishing an image publicly. Dropping the vendordep
+from the priming module is the fallback, and it costs students a one-time download on their
+first build rather than breaking anything.
