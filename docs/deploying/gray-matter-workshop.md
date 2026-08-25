@@ -102,8 +102,18 @@ printf 'COMPOSE_FILE=docker-compose.yml:docker-compose.workshop.yml
 CODERUNNER_DEMO_MODE=1 docker compose up
 ```
 
-On Windows, run those from PowerShell, and use `"COMPOSE_FILE=..." | Out-File
--Encoding ascii .env` or just create `.env` in an editor.
+**On Windows the separator is a semicolon, not a colon.** Compose splits
+`COMPOSE_FILE` on `;` there, because a colon already means a drive letter. Get
+this wrong and the error is a puzzling
+`GetFileAttributesEx ...docker-compose.yml:docker-compose.workshop.yml: The
+system cannot find the file specified`, naming both files as if they were one:
+
+```powershell
+"COMPOSE_FILE=docker-compose.yml;docker-compose.workshop.yml" |
+  Out-File -Encoding ascii .env
+$env:CODERUNNER_DEMO_MODE=1
+docker compose up
+```
 
 Then open <http://localhost:4000>.
 
@@ -149,6 +159,7 @@ cp .env.example .env
 Set at least these, on top of the `COMPOSE_FILE` line above:
 
 ```bash
+# Colon on Linux and macOS; SEMICOLON on Windows.
 COMPOSE_FILE=docker-compose.yml:docker-compose.workshop.yml
 
 # openssl rand -hex 32
@@ -199,9 +210,16 @@ docker compose up -d
 docker compose logs -f control
 ```
 
-The workshop overlay publishes port 4000 on every interface, which the base
-compose file deliberately does not; on its own it binds `127.0.0.1` because
-production puts Caddy in front. **On Windows you also need a firewall rule**,
+The overlay binds `127.0.0.1` by default, which is safe to pair with demo mode.
+For a classroom, open it to the network by adding this to `.env`:
+
+```bash
+CODERUNNER_BIND=0.0.0.0
+```
+
+The base compose file publishes loopback only because production puts Caddy in
+front; on a LAN there is no Caddy, so without this a Chromebook across the room
+cannot connect. **On Windows you also need a firewall rule**,
 or the port is open in Docker and closed in Windows:
 
 ```powershell

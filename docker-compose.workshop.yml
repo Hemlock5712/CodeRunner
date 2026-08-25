@@ -25,11 +25,12 @@ services:
     # would try to publish the same container port twice. It needs Compose
     # v2.24 or newer, which any current Docker Desktop has.
     #
-    # NEVER combine this with CODERUNNER_DEMO_MODE=1. Demo mode bypasses auth
-    # and hands everyone the same admin workspace, so an exposed port would
-    # give anyone on the network full access. Demo mode is for localhost.
+    # Loopback by default so this is safe to pair with CODERUNNER_DEMO_MODE=1,
+    # which bypasses auth entirely and hands everyone the same admin
+    # workspace. Set CODERUNNER_BIND=0.0.0.0 in .env for a LAN classroom, and
+    # only once real sign-in is configured.
     ports: !override
-      - "4000:4000"
+      - "${CODERUNNER_BIND:-127.0.0.1}:4000:4000"
     environment:
       # The per-student container the control plane launches. This is the whole
       # point of the overlay: JDK 25, WPILib 2027 alpha, Commands v3, Phoenix 6.
