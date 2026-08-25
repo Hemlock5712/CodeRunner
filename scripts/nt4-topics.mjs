@@ -1,5 +1,6 @@
 /**
- * Lists every NetworkTables topic a running robot program publishes.
+ * Lists the NetworkTables topics a running robot program publishes, and
+ * optionally what they are worth.
  *
  * This exists to answer one question with data instead of inspection: when a
  * student runs a lesson module, what does the embedded AdvantageScope actually
@@ -7,29 +8,126 @@
  * telemetry, and an almost-empty list means an almost-empty dashboard no
  * matter how well the simulation is wired.
  *
- *   node scripts/nt4-topics.mjs [host] [port] [seconds]
+ *   node scripts/nt4-topics.mjs [host] [port] [seconds] [--values]
  *
- * Exits 0 having printed one topic per line, sorted. Exits 1 if the socket
- * never opens, which is a different failure from "opened and published
- * nothing" and must not be confused with it.
+ * Prints one topic per line, sorted, as `name<TAB>type`. With `--values`,
+ * appends `<TAB>first<TAB>last` for numeric topics, which is what separates
+ * "telemetry exists" from "telemetry moves": a mechanism with no simulation
+ * model reports the same number forever.
  *
- * Uses the global WebSocket in Node 22+, so it has no dependencies. NT4
- * announces topics unprompted once subscribed, so a prefix subscription on ""
- * with `topicsonly` is the whole protocol surface needed here.
+ * Exits 0 having printed. Exits 1 if the socket never opens, which is a
+ * different failure from "opened and published nothing" and must not be
+ * confused with it.
+ *
+ * Uses the global WebSocket in Node 22+, so it has no dependencies.
  */
 
-const host = process.argv[2] ?? "127.0.0.1";
-const port = Number(process.argv[3] ?? 5810);
-const seconds = Number(process.argv[4] ?? 8);
+const args = process.argv.slice(2);
+const flags = new Set(args.filter((a) => a.startsWith("--")));
+const positional = args.filter((a) => !a.startsWith("--"));
 
-// 4.1 first: a 4.1 server accepts both, a 4.0 server only the second, and the
-// browser-style client picks the first the server agrees to.
+const host = positional[0] ?? "127.0.0.1";
+const port = Number(positional[1] ?? 5810);
+const seconds = Number(positional[2] ?? 8);
+const withValues = flags.has("--values");
+
+// 4.1 first: a 4.1 server accepts both, a 4.0 server only the second.
 const SUBPROTOCOLS = [
   "v4.1.networktables.first.wpi.edu",
   "networktables.first.wpi.edu",
 ];
 
-const topics = new Map();
+/**
+ * Just enough MessagePack to read NT4 value frames.
+ *
+ * A binary frame is a stream of 4-element arrays: [topicId, timestamp,
+ * typeId, value]. Only the shapes NT4 actually emits are handled; anything
+ * else returns undefined rather than guessing, because a silently wrong
+ * decode would be reported as a wrong sensor reading.
+ */
+function decodeMsgpack(view, state) {
+  const byte = view.getUint8(state.i++);
+
+  if (byte <= 0x7f) return byte; // positive fixint
+  if (byte >= 0xe0) return byte - 256; // negative fixint
+
+  if (byte >= 0x90 && byte <= 0x9f) {
+    // fixarray
+    const out = [];
+    for (let n = byte & 0x0f; n > 0; n--) out.push(decodeMsgpack(view, state));
+    return out;
+  }
+  if (byte >= 0xa0 && byte <= 0xbf) {
+    // fixstr
+    const len = byte & 0x1f;
+    const s = new TextDecoder().decode(
+      new Uint8Array(view.buffer, view.byteOffset + state.i, len),
+    );
+    state.i += len;
+    return s;
+  }
+
+  switch (byte) {
+    case 0xc0:
+      return null;
+    case 0xc2:
+      return false;
+    case 0xc3:
+      return true;
+    case 0xca: {
+      const v = view.getFloat32(state.i);
+      state.i += 4;
+      return v;
+    }
+    case 0xcb: {
+      const v = view.getFloat64(state.i);
+      state.i += 8;
+      return v;
+    }
+    case 0xcc:
+      return view.getUint8(state.i++);
+    case 0xcd: {
+      const v = view.getUint16(state.i);
+      state.i += 2;
+      return v;
+    }
+    case 0xce: {
+      const v = view.getUint32(state.i);
+      state.i += 4;
+      return v;
+    }
+    case 0xcf: {
+      const v = Number(view.getBigUint64(state.i));
+      state.i += 8;
+      return v;
+    }
+    case 0xd0:
+      return view.getInt8(state.i++);
+    case 0xd1: {
+      const v = view.getInt16(state.i);
+      state.i += 2;
+      return v;
+    }
+    case 0xd2: {
+      const v = view.getInt32(state.i);
+      state.i += 4;
+      return v;
+    }
+    case 0xd3: {
+      const v = Number(view.getBigInt64(state.i));
+      state.i += 8;
+      return v;
+    }
+    default:
+      // Unhandled type. Abandon this frame rather than misread the stream.
+      state.failed = true;
+      return undefined;
+  }
+}
+
+const topics = new Map(); // name -> type
+const idToName = new Map();
+const samples = new Map(); // name -> { first, last }
 
 const socket = new WebSocket(`ws://${host}:${port}/nt/nt4-topics`, SUBPROTOCOLS);
 socket.binaryType = "arraybuffer";
@@ -45,7 +143,7 @@ socket.addEventListener("open", () => {
         params: {
           topics: [""],
           subuid: 1,
-          options: { topicsonly: true, prefix: true },
+          options: { topicsonly: !withValues, prefix: true },
         },
       },
     ]),
@@ -53,26 +151,41 @@ socket.addEventListener("open", () => {
 });
 
 socket.addEventListener("message", (event) => {
-  // Value updates arrive as MessagePack binary frames. Topic announcements are
-  // always text, and announcements are all this needs.
-  if (typeof event.data !== "string") return;
-  let messages;
-  try {
-    messages = JSON.parse(event.data);
-  } catch {
+  if (typeof event.data === "string") {
+    let messages;
+    try {
+      messages = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    for (const message of messages) {
+      if (message.method === "announce") {
+        topics.set(message.params.name, message.params.type);
+        idToName.set(message.params.id, message.params.name);
+      } else if (message.method === "unannounce") {
+        topics.delete(message.params.name);
+      }
+    }
     return;
   }
-  for (const message of messages) {
-    if (message.method === "announce") {
-      topics.set(message.params.name, message.params.type);
-    } else if (message.method === "unannounce") {
-      topics.delete(message.params.name);
-    }
+
+  if (!withValues) return;
+  const view = new DataView(event.data);
+  const state = { i: 0, failed: false };
+  while (state.i < view.byteLength && !state.failed) {
+    const frame = decodeMsgpack(view, state);
+    if (!Array.isArray(frame) || frame.length !== 4) break;
+    const [id, , , value] = frame;
+    const name = idToName.get(id);
+    if (name === undefined || typeof value !== "number") continue;
+    const seen = samples.get(name);
+    if (seen) seen.last = value;
+    else samples.set(name, { first: value, last: value });
   }
 });
 
 socket.addEventListener("error", () => {
-  /* Reported by the timeout below; an error event carries no useful detail. */
+  /* Reported by the timeout below; the event carries no useful detail. */
 });
 
 setTimeout(() => {
@@ -88,7 +201,12 @@ setTimeout(() => {
   }
 
   for (const name of [...topics.keys()].sort()) {
-    console.log(`${name}\t${topics.get(name)}`);
+    const row = [name, topics.get(name)];
+    if (withValues) {
+      const seen = samples.get(name);
+      if (seen) row.push(seen.first.toFixed(3), seen.last.toFixed(3));
+    }
+    console.log(row.join("\t"));
   }
   console.error(`nt4-topics: ${topics.size} topic(s) in ${seconds}s`);
   process.exit(0);

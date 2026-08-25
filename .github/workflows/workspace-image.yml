@@ -150,53 +150,79 @@ jobs:
 
           dex '/usr/local/bin/stop-sim.sh' || true
 
-      # The question spike 2 actually has to answer is not "does it run" but
-      # "does a student see anything". AdvantageScope reads NetworkTables, so
-      # the topic list a real lesson module publishes IS the dashboard. This
-      # runs mech-2-Commands, the first branch with buttons bound to mechanism
-      # commands, and prints what NT carries. It reports rather than gates:
-      # an empty list is a finding about the curriculum, not a broken image.
-      - name: Report the telemetry a mechanism lesson produces
+      # The question spike 2 has to answer is not "does it run" but "does a
+      # student see anything". AdvantageScope reads NetworkTables, so the topic
+      # list a lesson publishes IS the dashboard.
+      #
+      # Two branches, side by side. mech-2-Commands is the teaching branch as
+      # it stands. sim-mech-2-Commands is the same lesson with telemetry and a
+      # physics model added, and it exists to prove the gap is closable before
+      # anyone rewrites the chain. Neither is vendored here; both are cloned,
+      # because the branches are the source of truth.
+      - name: Compare telemetry, stock branch against the sim branch
         run: |
           set -euo pipefail
-          cid="$(docker run -d --rm             -p 127.0.0.1:3300:3300 -p 127.0.0.1:5810:5810             -e HOME=/config -e GRADLE_USER_HOME=/config/.gradle             --entrypoint /bin/bash coderunner-workspace:ci -c 'sleep 900')"
-          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
-          dex() { docker exec "$cid" /bin/bash -c "$1"; }
 
-          # Clone the teaching branch rather than vendoring a copy of it here.
-          # The branches are the source of truth; a second copy in this repo is
-          # the thing the catalog generator exists to avoid.
-          dex 'mkdir -p /config/.gradle && cp -a /opt/frc-gradle-cache/. /config/.gradle/
-               git clone --depth 1 --branch mech-2-Commands                  https://github.com/Hemlock5712/Workshop-Code /workspace/project 2>&1 | tail -2'
-          dex 'cp /opt/frc-catalog/modules/robot-starter/gradle.properties /workspace/project/'
+          probe() {
+            branch="$1"; out="$2"
+            cid="$(docker run -d --rm               -p 127.0.0.1:5810:5810 -p 127.0.0.1:3300:3300               -e HOME=/config -e GRADLE_USER_HOME=/config/.gradle               --entrypoint /bin/bash coderunner-workspace:ci -c 'sleep 900')"
+            dex() { docker exec "$cid" /bin/bash -c "$1"; }
 
-          dex '/usr/local/bin/start-sim.sh'
+            dex 'mkdir -p /config/.gradle && cp -a /opt/frc-gradle-cache/. /config/.gradle/' >/dev/null
+            dex "git clone --depth 1 --branch $branch                    https://github.com/Hemlock5712/Workshop-Code /workspace/project 2>&1 | tail -1"
+            dex 'cp /opt/frc-catalog/modules/robot-starter/gradle.properties /workspace/project/'
+            dex '/usr/local/bin/start-sim.sh' >/dev/null
 
-          for i in $(seq 1 90); do
-            if dex 'exec 3<>/dev/tcp/127.0.0.1/3300' 2>/dev/null; then break; fi
-            sleep 4
-          done
+            for i in $(seq 1 90); do
+              if dex 'exec 3<>/dev/tcp/127.0.0.1/3300' 2>/dev/null; then break; fi
+              sleep 4
+            done
 
-          echo "--- sim log tail"
-          dex 'tail -20 /config/sim.log' || true
-
-          echo "--- NetworkTables topics visible to AdvantageScope"
-          node scripts/nt4-topics.mjs 127.0.0.1 5810 10 | tee /tmp/nt-topics.txt || {
-            echo "NT4 never connected. That is a wiring failure, not a curriculum finding."
-            exit 1
+            node scripts/nt4-topics.mjs 127.0.0.1 5810 10 --values > "$out" || {
+              echo "::error::NT4 never connected for $branch"
+              dex 'tail -30 /config/sim.log' || true
+              docker rm -f "$cid" >/dev/null 2>&1 || true
+              exit 1
+            }
+            docker rm -f "$cid" >/dev/null 2>&1 || true
           }
 
-          count="$(wc -l < /tmp/nt-topics.txt)"
-          echo "--- $count topic(s)"
-          if ! grep -qiE "arm|flywheel|volt|position|velocity" /tmp/nt-topics.txt; then
-            echo
-            echo "FINDING: no mechanism telemetry on NetworkTables."
-            echo "The lesson branches publish nothing about the arm or flywheel, so the"
-            echo "embedded AdvantageScope has nothing to plot. This is a gap in the"
-            echo "curriculum code, not in the image. See docs/decisions/035."
-          fi
+          probe mech-2-Commands     /tmp/stock.tsv
+          probe sim-mech-2-Commands /tmp/sim.tsv
 
-          dex '/usr/local/bin/stop-sim.sh' || true
+          mech() { grep -icE "arm|flywheel" "$1" || true; }
+
+          {
+            echo "### Telemetry a student would see"
+            echo
+            echo "| branch | topics | mechanism topics |"
+            echo "| --- | --- | --- |"
+            echo "| \`mech-2-Commands\` | $(wc -l < /tmp/stock.tsv) | $(mech /tmp/stock.tsv) |"
+            echo "| \`sim-mech-2-Commands\` | $(wc -l < /tmp/sim.tsv) | $(mech /tmp/sim.tsv) |"
+            echo
+            echo '```'
+            grep -iE "arm|flywheel" /tmp/sim.tsv || echo "(none)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "--- stock branch"; cat /tmp/stock.tsv
+          echo "--- sim branch";   cat /tmp/sim.tsv
+
+          [ "$(mech /tmp/stock.tsv)" -eq 0 ] || echo "note: the stock branch now publishes mechanism telemetry; update docs/decisions/035."
+          [ "$(mech /tmp/sim.tsv)" -gt 0 ] || { echo "::error::sim branch published no mechanism telemetry"; exit 1; }
+
+          # The decisive check. Without a physics model the CANcoder reads 0.000
+          # no matter what; with one the arm rests on its bottom hard stop near
+          # -90 degrees. A resting angle is proof the model is actually driving
+          # the sensor, and it needs no Driver Station interaction to observe.
+          angle="$(awk -F'	' '/^Arm\/Position/ {print $4}' /tmp/sim.tsv | head -1)"
+          echo "--- Arm/Position settled at: ${angle:-<absent>}"
+          [ -n "$angle" ] || { echo "::error::Arm/Position never reported a value"; exit 1; }
+          awk -v a="$angle" 'BEGIN { exit !(a < -45) }' || {
+            echo "::error::Arm/Position is $angle; expected it resting near -90 on the bottom stop."
+            echo "The physics model is not driving the CANcoder."
+            exit 1
+          }
 
       - name: Push image as :dev
         if: inputs.push
