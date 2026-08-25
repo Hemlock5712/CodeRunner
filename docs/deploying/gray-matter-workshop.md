@@ -19,7 +19,7 @@ about this project comes from mixing them up.
 
 | | Installs | Signs in to |
 | --- | --- | --- |
-| **You, the host** | Docker Desktop (or Docker Engine) | GHCR, once, only while the image is private |
+| **You, the host** | Docker Desktop (or Docker Engine) | GHCR, once, with a GitHub classic token |
 | **Every student** | Nothing at all | CodeRunner itself, with Google or GitHub |
 
 One machine runs Docker. Everyone else opens a URL. A student's Chromebook
@@ -65,14 +65,32 @@ Desktop](https://www.docker.com/products/docker-desktop/), which will enable
 WSL2 for you. On Linux, Docker Engine plus the Compose plugin. Skip the sign-in
 prompt when Docker Desktop offers it.
 
-**2. Log in to GHCR.** Only needed while the workspace package is private.
-Create a GitHub token with the single `read:packages` scope at
-<https://github.com/settings/tokens>, then:
+**2. Log in to GHCR.** Only needed while the workspace package is private, and
+only on this one machine. Your GitHub *password* will not work; GHCR takes a
+token.
+
+If you already use the `gh` CLI, this is the whole thing, with no token to
+copy or store yourself:
 
 ```bash
-docker login ghcr.io -u YOUR_GITHUB_USERNAME
-# paste the token as the password
+gh auth refresh -h github.com -s read:packages
+gh auth token | docker login ghcr.io -u YOUR_GITHUB_USERNAME --password-stdin
 ```
+
+Otherwise create the token by hand at
+<https://github.com/settings/tokens/new?scopes=read:packages>:
+
+```bash
+echo YOUR_TOKEN | docker login ghcr.io -u YOUR_GITHUB_USERNAME --password-stdin
+```
+
+**It must be a classic token.** GitHub Packages does not accept fine-grained
+personal access tokens, and the failure looks like a permissions problem rather
+than a wrong kind of credential. `read:packages` is the only scope needed to
+pull; do not add more.
+
+Pipe the token rather than typing it as an argument, so it stays out of your
+shell history.
 
 **3. Start it.**
 
