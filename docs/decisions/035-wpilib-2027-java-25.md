@@ -212,3 +212,62 @@ infrastructure one:
 
 Option 1 for `mech-1` and `mech-2` alone would prove the idea at a bounded
 cost. Nothing further should be built here until that call is made.
+
+## The gap is closable, and that is now measured
+
+`sim-mech-1-Mechanisms` and `sim-mech-2-Commands` on Workshop-Code branch off
+the real tips and add the two missing halves. They are deliberately **not** on
+the teaching chain: the site embeds `mech-*` live through `GitHubContent`, so
+editing one would change a published lesson before anyone had reviewed it.
+
+Each mechanism gained two members. `log()` publishes position, velocity and
+applied voltage under one prefix per mechanism. `simulationPeriodic(double)`
+feeds a WPILib physics model from the voltage Phoenix reports, then writes the
+result back into the `TalonFXSimState` and `CANcoderSimState`. `Robot` calls
+both, and `simulationPeriodic` never runs on hardware.
+
+CI now probes both branches in turn and prints them side by side:
+
+| branch | topics | mechanism topics |
+| --- | --- | --- |
+| `mech-2-Commands` | 11 | 0 |
+| `sim-mech-2-Commands` | 16 | 5 |
+
+```
+/SmartDashboard/Arm/Applied Voltage        double   0.000     0.000
+/SmartDashboard/Arm/Position (deg)         double  -90.000   -90.000
+/SmartDashboard/Arm/Velocity (deg per s)   double   0.000     0.000
+/SmartDashboard/Flywheel/Applied Voltage   double   0.000     0.000
+/SmartDashboard/Flywheel/Velocity (RPM)    double   0.000     0.000
+```
+
+**The assertion is the resting angle, not the topic count.** A topic can exist
+and still be dead. Without a physics model the CANcoder reads `0.000` whatever
+the code commands; with one the arm settles at **-90 degrees**, on its bottom
+hard stop, held there by simulated gravity. That is observable with the robot
+disabled, so the check needs no enable, no OpMode selection and no gamepad. The
+remaining zeroes are correct: nothing is commanding voltage while disabled.
+
+Two notes for whoever takes this further.
+
+**The physical numbers are plausible, not measured.** Gearing, arm length,
+mass, and the moment of inertia derived from them. They are a stand-in and the
+first thing to correct if these branches graduate.
+
+**`log()` reads the Phoenix signals directly rather than through getters.**
+`getPosition` and `isAtTarget` are what `mech-4-ReadingState` exists to teach,
+and adding them at mech-1 would pre-empt a later lesson for the sake of
+telemetry.
+
+### API notes for the 2027 alpha
+
+Everything was verified against the shipped jars rather than recalled, which
+caught one rename that would otherwise have looked like a working guess:
+
+- `LinearSystemId` **no longer exists**. The plant factories are on
+  `org.wpilib.math.system.Models`, for example
+  `Models.flywheelFromPhysicalConstants(DCMotor, J, gearing)`.
+- `DCMotor` is `org.wpilib.math.system.DCMotor`, not `...system.plant.DCMotor`.
+- `OpModeRobot` does expose `simulationInit()` and `simulationPeriodic()`.
+- `Mechanism` has **no** `periodic()` hook, so per-loop work is an ordinary
+  method that `Robot` calls.
