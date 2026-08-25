@@ -41,7 +41,9 @@ jobs:
       contents: read
       packages: write
     env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/coderunner-workspace
+      # Lowercased: the org is Hemlock5712 and GHCR rejects any capital in a
+      # repository name, so the raw owner would fail at push time only.
+      IMAGE: ghcr.io/hemlock5712/coderunner-workspace
     steps:
       - uses: actions/checkout@v4
 
