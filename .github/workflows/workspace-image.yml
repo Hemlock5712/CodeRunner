@@ -148,6 +148,54 @@ jobs:
 
           dex '/usr/local/bin/stop-sim.sh' || true
 
+      # The question spike 2 actually has to answer is not "does it run" but
+      # "does a student see anything". AdvantageScope reads NetworkTables, so
+      # the topic list a real lesson module publishes IS the dashboard. This
+      # runs mech-2-Commands, the first branch with buttons bound to mechanism
+      # commands, and prints what NT carries. It reports rather than gates:
+      # an empty list is a finding about the curriculum, not a broken image.
+      - name: Report the telemetry a mechanism lesson produces
+        run: |
+          set -euo pipefail
+          cid="$(docker run -d --rm             -p 127.0.0.1:3300:3300 -p 127.0.0.1:5810:5810             -e HOME=/config -e GRADLE_USER_HOME=/config/.gradle             --entrypoint /bin/bash coderunner-workspace:ci -c 'sleep 900')"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          dex() { docker exec "$cid" /bin/bash -c "$1"; }
+
+          # Clone the teaching branch rather than vendoring a copy of it here.
+          # The branches are the source of truth; a second copy in this repo is
+          # the thing the catalog generator exists to avoid.
+          dex 'mkdir -p /config/.gradle && cp -a /opt/frc-gradle-cache/. /config/.gradle/
+               git clone --depth 1 --branch mech-2-Commands                  https://github.com/Hemlock5712/Workshop-Code /workspace/project 2>&1 | tail -2'
+          dex 'cp /opt/frc-catalog/modules/robot-starter/gradle.properties /workspace/project/'
+
+          dex '/usr/local/bin/start-sim.sh'
+
+          for i in $(seq 1 90); do
+            if dex 'exec 3<>/dev/tcp/127.0.0.1/3300' 2>/dev/null; then break; fi
+            sleep 4
+          done
+
+          echo "--- sim log tail"
+          dex 'tail -20 /config/sim.log' || true
+
+          echo "--- NetworkTables topics visible to AdvantageScope"
+          node scripts/nt4-topics.mjs 127.0.0.1 5810 10 | tee /tmp/nt-topics.txt || {
+            echo "NT4 never connected. That is a wiring failure, not a curriculum finding."
+            exit 1
+          }
+
+          count="$(wc -l < /tmp/nt-topics.txt)"
+          echo "--- $count topic(s)"
+          if ! grep -qiE "arm|flywheel|volt|position|velocity" /tmp/nt-topics.txt; then
+            echo
+            echo "FINDING: no mechanism telemetry on NetworkTables."
+            echo "The lesson branches publish nothing about the arm or flywheel, so the"
+            echo "embedded AdvantageScope has nothing to plot. This is a gap in the"
+            echo "curriculum code, not in the image. See docs/decisions/035."
+          fi
+
+          dex '/usr/local/bin/stop-sim.sh' || true
+
       - name: Push image as :dev
         if: inputs.push
         run: |
