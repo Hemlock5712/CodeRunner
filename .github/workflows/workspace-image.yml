@@ -102,6 +102,49 @@ jobs:
           run 'grep -q "org.wpilib.GradleRIO. version .2027" /opt/frc-catalog/modules/robot-starter/build.gradle'
           run 'test -f /opt/frc-catalog/modules/robot-starter/src/main/java/first/robot/Robot.java'
 
+      # Spike 2, as far as it goes without a browser: build the starter through
+      # CodeRunner's own runner and confirm the robot JVM comes up with the
+      # HALSim WebSocket server listening. That exercises the two pieces most
+      # likely to have rotted in the 2027 GradleRIO — sim-headless.init.gradle
+      # stripping halsim_gui/halsim_ds_socket and adding halsim_ws_server, and
+      # run-sim.sh reading build/sim/release_java.json. It does not prove a
+      # mechanism moves in AdvantageScope; that still needs a real browser.
+      - name: Run the simulation headless in the image
+        run: |
+          set -euo pipefail
+          cid="$(docker run -d --rm             -e HOME=/config             -e GRADLE_USER_HOME=/config/.gradle             --entrypoint /bin/bash coderunner-workspace:ci             -c 'sleep 900')"
+          trap 'docker logs "$cid" 2>&1 | tail -40 || true; docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+
+          dex() { docker exec "$cid" /bin/bash -c "$1"; }
+
+          dex 'mkdir -p /workspace/project /config/.gradle
+               cp -a /opt/frc-catalog/modules/robot-starter/. /workspace/project/
+               cp -a /opt/frc-gradle-cache/. /config/.gradle/'
+
+          dex '/usr/local/bin/start-sim.sh'
+
+          echo "--- waiting for the HALSim WebSocket server on 3300"
+          ok=0
+          for i in $(seq 1 90); do
+            if dex 'exec 3<>/dev/tcp/127.0.0.1/3300' 2>/dev/null; then ok=1; break; fi
+            if ! dex 'test -f /config/sim.pid && kill -0 "$(cat /config/sim.pid)"' 2>/dev/null; then
+              echo "sim process exited after ~$((i*4))s"
+              break
+            fi
+            sleep 4
+          done
+
+          echo "--- sim log"
+          dex 'cat /config/sim.log' || true
+
+          [ "$ok" = "1" ] || { echo "HALSim WebSocket server never came up"; exit 1; }
+
+          echo "--- the headless override actually applied"
+          dex 'grep -q "sim-headless: removed GUI/DS extensions" /config/sim.log'
+          dex '! grep -qi "halsim_gui" /config/sim.log'
+
+          dex '/usr/local/bin/stop-sim.sh' || true
+
       - name: Push image as :dev
         if: inputs.push
         run: |
