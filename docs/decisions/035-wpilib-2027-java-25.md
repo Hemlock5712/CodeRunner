@@ -123,14 +123,8 @@ archived decision records. No runtime path is affected.
   bundled is BSD-3-Clause, MIT, EPL or GPL. See the open question in
   [`../legal/licenses.md`](../legal/licenses.md); resolve it before publishing
   an image publicly.
-- **Simulation runs; nothing has been watched moving.** CI now starts the
-  robot through `start-sim.sh` and connects to the HALSim WebSocket port. The
-  headless override applies (`removed GUI/DS extensions`, `added
-  halsim_ws_server`), `simulateExternalJavaRelease` produces its descriptor,
-  and the program reaches `Robot program startup complete` with NT on 5810.
-  What is still unproven is the half that needs a browser: the bundled starter
-  has no mechanism, so nobody has yet watched an arm swing in AdvantageScope.
-  That needs a `mech-1-Mechanisms` module.
+- **Simulation runs. It shows a student nothing.** See below; this is the
+  finding that matters most and it is not about the image.
 
 ## One defect the smoke test found
 
@@ -156,3 +150,65 @@ Steps 1 and 2 are close to a contribution upstream: parameterising the JDK
 properly and taking `JAVA_HOME` off a version-numbered path costs upstream
 nothing and lets any alpha team build their own image. Steps 3 and 4 are ours.
 Offer the first half as a PR rather than carrying it as fork drift.
+
+
+## Spike 2, answered: the modules run and display nothing
+
+The image was never the constraint. Two independent gaps in the curriculum code
+are, and both were found by running it rather than reading it.
+
+**Nothing is published to NetworkTables.** CI runs `mech-2-Commands`, the first
+branch with buttons bound to mechanism commands, and lists every NT topic the
+program announces. The result is eleven topics, and all eleven are WPILib's own
+boilerplate:
+
+```
+/.schema/struct:ControlWord   /FMSInfo/GameData        /FMSInfo/MatchType
+/FMSInfo/.type                /FMSInfo/IsRedAlliance   /FMSInfo/OpMode
+/FMSInfo/ControlWord          /FMSInfo/MatchNumber     /FMSInfo/ReplayNumber
+/FMSInfo/EventName            /FMSInfo/StationNumber
+```
+
+No arm angle, no flywheel speed, no applied voltage. The embedded
+AdvantageScope reads NT4, so it would connect successfully and plot an empty
+dashboard. Grepping the whole `mech-*` chain for `SmartDashboard`,
+`NetworkTable`, `@Logged`, `Shuffleboard` or `SignalLogger` returns one hit:
+two `DataLogManager.log` text lines in `mech-6-StateBased`. Nothing plottable
+anywhere.
+
+**Nothing is simulated either.** The same grep for `getSimState`,
+`simulationPeriodic`, `DCMotorSim`, `SingleJointedArmSim` or `FlywheelSim`
+returns nothing at all. Phoenix 6 publishes Linux x64 software-sim natives for
+the TalonFX and the CANcoder, and they resolve and load, but a Phoenix sim
+device only moves if the robot code feeds its `SimState` from a physics model.
+No branch does. So even after telemetry is added, positions would read zero
+forever.
+
+The two compound. Telemetry without physics plots flat lines; physics without
+telemetry moves invisibly. Both are needed and neither exists.
+
+### What this means
+
+The `robot` modules today are an editor with a compile button and a Driver
+Station that enables a program with no observable behaviour. That is precisely
+the outcome `context/coderunner-plan.md` predicted and called "a much smaller
+win". It is still a real win for the reading-and-compiling lessons, which is
+most of Workshop 2, and it is worth nothing for `/pid-control`,
+`/motion-magic` or anything that depends on watching a mechanism respond.
+
+Three ways forward, and the choice is a curriculum decision rather than an
+infrastructure one:
+
+1. **Add telemetry and sim physics to the branches.** Highest value and the
+   only option that makes the browser lessons genuinely interactive. It also
+   changes the teaching artifact, and every branch is rebased on the alpha
+   already, so the cost is ongoing rather than one-off.
+2. **Add both as a sim-only overlay applied by the catalog generator.** Keeps
+   the branches clean and the bench code honest. It splits what a student sees
+   in the browser from what they see on the site, which is the duplication trap
+   CLAUDE.md names twice.
+3. **Ship the modules as read-and-compile and say so.** Cheapest, honest, and
+   leaves `plain-java` as the only fully interactive part of the course.
+
+Option 1 for `mech-1` and `mech-2` alone would prove the idea at a bounded
+cost. Nothing further should be built here until that call is made.
